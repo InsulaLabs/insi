@@ -165,9 +165,9 @@ import (
     "log"
     "log/slog"
 
-    "github.com/InsulaLabs/insi/client"
-    "github.com/InsulaLabs/insi/db/models"
-    "github.com/InsulaLabs/insi/fwi"
+    "github.com/InsulaLabs/insi/pkg/client"
+    "github.com/InsulaLabs/insi/pkg/models"
+    "github.com/InsulaLabs/insi/pkg/fwi"
 )
 
 func main() {

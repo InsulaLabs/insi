@@ -1,6 +1,6 @@
 # Insi HTTP API Specification
 
-This document describes the HTTP API used by the official Go client (`github.com/InsulaLabs/insi/client`). Use it to build another client or to inspect request and response shapes.
+This document describes the HTTP API used by the official Go client (`github.com/InsulaLabs/insi/pkg/client`). Use it to build another client or to inspect request and response shapes.
 
 ## General concepts
 

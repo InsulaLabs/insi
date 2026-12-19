@@ -1,6 +1,6 @@
 # FWI
 
-FWI (`github.com/InsulaLabs/insi/fwi`) is the high-level Go library for Insi. It uses a root client to create and load entities, then gives each entity scoped access to values, cache, events, and aliases.
+FWI (`github.com/InsulaLabs/insi/pkg/fwi`) is the high-level Go library for Insi. It uses a root client to create and load entities, then gives each entity scoped access to values, cache, events, and aliases.
 
 See [examples/fwi-usage/main.go](../examples/fwi-usage/main.go) for a complete program.
 
@@ -119,7 +119,7 @@ err = entity.GetAliasManager().DeleteAlias(ctx, alias)
 
 ## Lower-level client
 
-If you do not need entity management, use `github.com/InsulaLabs/insi/client` directly:
+If you do not need entity management, use `github.com/InsulaLabs/insi/pkg/client` directly:
 
 ```go
 c, err := client.NewClient(&client.Config{
