@@ -26,6 +26,7 @@ This creates two binaries in `build/` and copies `cluster.yaml` next to them:
 
 - `insid` — the database server
 - `insic` — the command-line client
+- `insiw` — optional local developer panel (`make insiw`)
 
 ### 2. Configure the cluster
 
@@ -324,7 +325,25 @@ make prod     # Stripped production binaries
 make test     # Unit tests
 make clean    # Remove build artifacts
 make cross    # Cross-compile insid and insic
+make insiw    # Local developer panel (requires npm)
 ```
+
+## Local developer panel
+
+`insiw` is a localhost UI for exercising the `insid` and `insic` binaries you already built. It does not embed those programs as a library.
+
+```bash
+make all
+make insiw
+INSID_BIN=./build/insid INSIC_BIN=./build/insic ./build/insiw
+```
+
+Optional environment:
+
+- `INSIW_ADDR` — loopback listen address, default `127.0.0.1:4173`
+- `INSIW_DATA` — directory for `keys.json`, uploaded YAML, and session state, default current working directory
+
+Open `http://127.0.0.1:4173`, load a `cluster.yaml`, then start nodes, manage API keys, and run `insic` commands from the panel.
 
 ## Architecture
 
