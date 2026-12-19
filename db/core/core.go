@@ -74,7 +74,7 @@ var ErrMemoryUsageLimitExceeded = fmt.Errorf("memory usage limit exceeded")
 var TombstoneRunnerInterval = time.Second * 30
 
 const (
-	BlobMaxTombstoneLimit = 1024
+	MaxTombstoneLimit = 1024
 )
 
 type StorageTarget string
@@ -130,8 +130,6 @@ type Core struct {
 	// This is a client that is used in the core of the database to talk to the
 	// cluster it is part of :o
 	loopbackClient *client.Client
-
-	blobService *blobService
 
 	// Internal event handling
 	internalSubscribers     map[string][]func(event models.Event)
@@ -363,13 +361,6 @@ func New(
 		return nil, err
 	}
 
-	blobService, err := newBlobService(logger, service, service.loopbackClient, identity, endpoints)
-	if err != nil {
-		return nil, err
-	}
-
-	service.blobService = blobService
-
 	go func() {
 		for {
 			select {
@@ -552,11 +543,6 @@ func (c *Core) Run() {
 		c.pubMux.Handle("/db/api/v1/cas", c.ipPublicFilterMiddleware()(c.rateLimitMiddleware(http.HandlerFunc(c.compareAndSwapHandler), "values")))
 		c.pubMux.Handle("/db/api/v1/bump", c.ipPublicFilterMiddleware()(c.rateLimitMiddleware(http.HandlerFunc(c.bumpHandler), "values")))
 
-		c.pubMux.Handle("/db/api/v1/blob/set", c.ipPublicFilterMiddleware()(c.rateLimitMiddleware(http.HandlerFunc(c.uploadBlobHandler), "values")))
-		c.pubMux.Handle("/db/api/v1/blob/get", c.ipPublicFilterMiddleware()(c.rateLimitMiddleware(http.HandlerFunc(c.getBlobHandler), "values")))
-		c.pubMux.Handle("/db/api/v1/blob/delete", c.ipPublicFilterMiddleware()(c.rateLimitMiddleware(http.HandlerFunc(c.deleteBlobHandler), "values")))
-		c.pubMux.Handle("/db/api/v1/blob/iterate/prefix", c.ipPublicFilterMiddleware()(c.rateLimitMiddleware(http.HandlerFunc(c.iterateBlobKeysByPrefixHandler), "values")))
-
 		// Cache handlers
 		c.pubMux.Handle("/db/api/v1/cache/set", c.ipPublicFilterMiddleware()(c.rateLimitMiddleware(http.HandlerFunc(c.setCacheHandler), "cache")))
 		c.pubMux.Handle("/db/api/v1/cache/get", c.ipPublicFilterMiddleware()(c.rateLimitMiddleware(http.HandlerFunc(c.getCacheHandler), "cache")))
@@ -601,7 +587,6 @@ func (c *Core) Run() {
 		c.privMux.Handle("/db/api/v1/join", c.ipPrivateFilterMiddleware()(c.rateLimitMiddleware(http.HandlerFunc(c.joinHandler), "system")))
 
 		// Internal handlers
-		c.privMux.Handle("/db/internal/v1/blob/download", c.ipPrivateFilterMiddleware()(http.HandlerFunc(c.internalDownloadBlobHandler)))
 		c.privMux.Handle("/db/internal/v1/subscriptions/request_slot", c.ipPrivateFilterMiddleware()(http.HandlerFunc(c.requestSubscriptionSlotHandler)))
 		c.privMux.Handle("/db/internal/v1/subscriptions/release_slot", c.ipPrivateFilterMiddleware()(http.HandlerFunc(c.releaseSubscriptionSlotHandler)))
 
@@ -690,13 +675,6 @@ func (c *Core) Run() {
 		Launch the servers
 	*/
 
-	// The blob service MUST be started before the http servers so that
-	// all nodes are ready to handle replication events.
-	if err := c.blobService.start(c.appCtx); err != nil {
-		c.logger.Error("Failed to start blob service, shutting down.", "error", err)
-		return
-	}
-
 	c.startedAt = time.Now()
 	wg := sync.WaitGroup{}
 
@@ -730,14 +708,6 @@ func (c *Core) Run() {
 	wg.Wait()
 
 	stopWg := sync.WaitGroup{}
-
-	stopWg.Add(1)
-	go func() {
-		defer stopWg.Done()
-		if err := c.blobService.stop(); err != nil {
-			c.logger.Error("Error stopping blob service", "error", err)
-		}
-	}()
 
 	stopWg.Add(1)
 	go func() {
@@ -952,7 +922,7 @@ func (c *Core) execTombstoneDeletion() {
 	c.logger.Info("Tombstone runner executing deletion cycle")
 
 	// 1. Iterate over all tombstone keys
-	tombstoneKeys, err := c.fsm.Iterate(ApiTombstonePrefix, 0, BlobMaxTombstoneLimit, "")
+	tombstoneKeys, err := c.fsm.Iterate(ApiTombstonePrefix, 0, MaxTombstoneLimit, "")
 	if err != nil {
 		c.logger.Error("Could not get tombstone keys", "error", err)
 		return
@@ -979,9 +949,9 @@ func (c *Core) execTombstoneDeletion() {
 			continue
 		}
 
-		// 2. Iteratively delete all data associated with the dataScopeUUID
-		// We use the dataScopeUUID as the prefix for all user data.
-		keysToDelete, err := c.fsm.Iterate("blob:"+dataScopeUUID+":", 0, BlobMaxTombstoneLimit, "")
+		// 2. Iteratively delete all value-store data associated with the dataScopeUUID.
+		// User keys are stored as "<dataScopeUUID>:<user_key>".
+		keysToDelete, err := c.fsm.Iterate(dataScopeUUID+":", 0, MaxTombstoneLimit, "")
 		if err != nil {
 			c.logger.Error("Could not iterate over keys for data scope", "data_scope_uuid", dataScopeUUID, "error", err)
 			continue
@@ -991,24 +961,6 @@ func (c *Core) execTombstoneDeletion() {
 			c.logger.Info("Deleting data for tombstoned key", "key_uuid", keyUUID, "data_scope_uuid", dataScopeUUID, "keys_to_delete_count", len(keysToDelete))
 			for _, keyBytes := range keysToDelete {
 				key := string(keyBytes)
-
-				// Check if the key is for blob metadata
-				// Format is blob:<dataScopeUUID>:<key>
-				if strings.HasPrefix(key, "blob:"+dataScopeUUID+":") {
-					c.logger.Debug("Found blob metadata to delete as part of key cleanup", "key", key)
-					blobMetaJSON, metaErr := c.fsm.Get(key)
-					if metaErr != nil {
-						c.logger.Error("Could not get blob metadata during tombstone cleanup", "key", key, "error", metaErr)
-						// Still attempt to delete the key from FSM later
-					} else {
-						// We need to publish a delete event so the blob service can delete the physical file.
-						// The blob service listens for the full metadata JSON as the payload.
-						if err := c.fsm.Publish(TopicBlobDeleted, blobMetaJSON); err != nil {
-							c.logger.Error("Could not publish blob deleted event during tombstone cleanup", "key", key, "error", err)
-						}
-					}
-				}
-
 				if err := c.fsm.Delete(key); err != nil {
 					c.logger.Error("Could not delete key during tombstone cleanup", "key", key, "error", err)
 				}

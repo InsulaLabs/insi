@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"strings"
 	"sync"
@@ -56,17 +55,6 @@ type Events interface {
 	PopScope()
 }
 
-type Blobs interface {
-	Get(ctx context.Context, key string) (io.ReadCloser, error)
-	Set(ctx context.Context, key, value string) error
-	SetReader(ctx context.Context, key string, r io.Reader) error
-	Delete(ctx context.Context, key string) error
-	IterateKeys(ctx context.Context, prefix string, offset, limit int) ([]string, error)
-
-	PushScope(scope string)
-	PopScope()
-}
-
 type Aliases interface {
 	MakeAlias(ctx context.Context) (string, error)
 	DeleteAlias(ctx context.Context, alias string) error
@@ -83,8 +71,6 @@ type Entity interface {
 	GetValueStore() KV // Get the value store for the entity
 	GetCacheStore() KV // Get the cache store for the entity
 	GetEvents() Events // Get the event pub/sub for the entity
-	GetBlobs() Blobs   // Get the blob store for the entity
-	GetFS() FS         // Get the virtual file system for the entity
 
 	GetAliasManager() Aliases
 
@@ -164,12 +150,6 @@ type eventsImpl struct {
 	logger     *slog.Logger
 }
 
-type blobsImpl struct {
-	insiClient *client.Client
-	scope      string
-	logger     *slog.Logger
-}
-
 type aliasesImpl struct {
 	insiClient *client.Client
 	logger     *slog.Logger
@@ -200,7 +180,6 @@ var _ Entity = &entityImpl{}
 var _ KV = &valueStoreImpl{}
 var _ KV = &cacheStoreImpl{}
 var _ Events = &eventsImpl{}
-var _ Blobs = &blobsImpl{}
 var _ Aliases = &aliasesImpl{}
 
 func (e *entityImpl) GetName() string {
@@ -240,17 +219,6 @@ func (e *entityImpl) GetEvents() Events {
 		insiClient: e.insiClient,
 		logger:     e.logger.WithGroup("events"),
 	}
-}
-
-func (e *entityImpl) GetBlobs() Blobs {
-	return &blobsImpl{
-		insiClient: e.insiClient,
-		logger:     e.logger.WithGroup("blobs"),
-	}
-}
-
-func (e *entityImpl) GetFS() FS {
-	return NewVFS(e.GetValueStore(), e.GetBlobs(), e.logger)
 }
 
 func (e *entityImpl) GetAliasManager() Aliases {
@@ -407,52 +375,6 @@ func (e *eventsImpl) PushScope(scope string) {
 }
 
 func (e *eventsImpl) PopScope() {
-	if i := strings.LastIndex(e.scope, "."); i != -1 {
-		e.scope = e.scope[:i]
-	} else {
-		e.scope = ""
-	}
-}
-
-func (e *blobsImpl) Get(ctx context.Context, key string) (io.ReadCloser, error) {
-	return client.WithRetries(ctx, client.CONFIG_MAX_VOID_RETRIES, e.logger, func() (io.ReadCloser, error) {
-		return e.insiClient.GetBlob(ctx, assembleKey(e.scope, key))
-	})
-}
-
-func (e *blobsImpl) Set(ctx context.Context, key string, value string) error {
-	return client.WithRetriesVoid(ctx, e.logger, func() error {
-		return e.insiClient.UploadBlob(ctx, assembleKey(e.scope, key), strings.NewReader(value), key)
-	})
-}
-
-func (e *blobsImpl) SetReader(ctx context.Context, key string, r io.Reader) error {
-	return client.WithRetriesVoid(ctx, e.logger, func() error {
-		return e.insiClient.UploadBlob(ctx, assembleKey(e.scope, key), r, key)
-	})
-}
-
-func (e *blobsImpl) Delete(ctx context.Context, key string) error {
-	return client.WithRetriesVoid(ctx, e.logger, func() error {
-		return e.insiClient.DeleteBlob(assembleKey(e.scope, key))
-	})
-}
-
-func (e *blobsImpl) IterateKeys(ctx context.Context, prefix string, offset, limit int) ([]string, error) {
-	return client.WithRetries(ctx, client.CONFIG_MAX_VOID_RETRIES, e.logger, func() ([]string, error) {
-		return e.insiClient.IterateBlobKeysByPrefix(assembleKey(e.scope, prefix), offset, limit)
-	})
-}
-
-func (e *blobsImpl) PushScope(scope string) {
-	if e.scope == "" {
-		e.scope = scope
-	} else {
-		e.scope = e.scope + "." + scope
-	}
-}
-
-func (e *blobsImpl) PopScope() {
 	if i := strings.LastIndex(e.scope, "."); i != -1 {
 		e.scope = e.scope[:i]
 	} else {

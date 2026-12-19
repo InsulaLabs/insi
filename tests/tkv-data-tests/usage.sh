@@ -214,11 +214,15 @@ test_disk_usage_limit() {
     print_header "Test: Disk Usage Limit"
     local key_name="disklimit_key_$(date +%s)_$$"
     local api_key=""
-    local test_blob_file_over="/tmp/insi_disk_over_blob.txt"
-    local test_blob_file_under="/tmp/insi_disk_under_blob.txt"
-    local blob_key_1="disk-limit-blob-1"
-    local blob_key_2="disk-limit-blob-2"
-    local blob_key_3="disk-limit-blob-3"
+    local value_key_1="disk-limit-value-1"
+    local value_key_2="disk-limit-value-2"
+    local value_key_3="disk-limit-value-3"
+    local value_over
+    local value_under
+    value_over=$(printf '%*s' 150 '' | tr ' ' 'A')
+    value_under=$(printf '%*s' 80 '' | tr ' ' 'B')
+    local value_size_over=${#value_over}
+    local value_size_under=${#value_under}
 
     # 1. Create a key
     echo -e "${INFO_EMOJI} Creating key for disk limit test"
@@ -243,47 +247,40 @@ test_disk_usage_limit() {
     expect_success "Check initial disk usage is zero" $? "$CMD_OUTPUT" "Bytes on Disk:     0"
     expect_success "Verify disk limit was set" $? "$CMD_OUTPUT" "Bytes on Disk:     $disk_limit"
 
-    # 4. Create a file that is OVER the limit and try to upload it
-    head -c 150 < /dev/urandom > "$test_blob_file_over"
-    local file_size_over=$(wc -c < "$test_blob_file_over")
-    echo -e "${INFO_EMOJI} Attempting to upload blob of size $file_size_over (should fail)"
-    run_insic_with_key "$api_key" "" "blob" "upload" "$blob_key_1" "$test_blob_file_over"
-    expect_error "Blob upload exceeds disk limit" $? "$CMD_OUTPUT" "disk limit exceeded"
+    # 4. Set a value that is OVER the limit
+    echo -e "${INFO_EMOJI} Attempting to set value of size $value_size_over (should fail)"
+    run_insic_with_key "$api_key" "" "set" "$value_key_1" "$value_over"
+    expect_error "Value set exceeds disk limit" $? "$CMD_OUTPUT" "disk limit exceeded"
 
     # 5. Check usage is still zero
     run_insic_with_key "$api_key" "" "api" "limits"
-    expect_success "Get limits after failed upload" $? "$CMD_OUTPUT" "Current Usage"
+    expect_success "Get limits after failed set" $? "$CMD_OUTPUT" "Current Usage"
     expect_success "Check disk usage is still zero" $? "$CMD_OUTPUT" "Bytes on Disk:     0"
 
-    # 6. Create a file that is UNDER the limit and upload it
-    head -c 80 < /dev/urandom > "$test_blob_file_under"
-    local file_size_under=$(wc -c < "$test_blob_file_under")
-    echo -e "${INFO_EMOJI} Attempting to upload blob of size $file_size_under (should succeed)"
-    run_insic_with_key "$api_key" "" "blob" "upload" "$blob_key_2" "$test_blob_file_under"
-    expect_success "Blob upload under disk limit" $? "$CMD_OUTPUT"
+    # 6. Set a value that is UNDER the limit
+    echo -e "${INFO_EMOJI} Attempting to set value of size $value_size_under (should succeed)"
+    run_insic_with_key "$api_key" "" "set" "$value_key_2" "$value_under"
+    expect_success "Value set under disk limit" $? "$CMD_OUTPUT"
 
     sleep 5
 
     # 7. Check that usage has been updated
     run_insic_with_key "$api_key" "" "api" "limits"
-    expect_success "Get limits after successful upload" $? "$CMD_OUTPUT" "Current Usage"
-    expect_success "Check disk usage is now $file_size_under" $? "$CMD_OUTPUT" "Bytes on Disk:     $file_size_under"
+    expect_success "Get limits after successful set" $? "$CMD_OUTPUT" "Current Usage"
+    expect_success "Check disk usage is now $value_size_under" $? "$CMD_OUTPUT" "Bytes on Disk:     $value_size_under"
 
-    # 8. Attempt to upload another file that, combined with the first, would exceed the limit
-    echo -e "${INFO_EMOJI} Attempting to upload another blob of size $file_size_under (should fail)"
-    run_insic_with_key "$api_key" "" "blob" "upload" "$blob_key_3" "$test_blob_file_under"
-    expect_error "Second blob upload exceeds remaining disk space" $? "$CMD_OUTPUT" "disk limit exceeded"
+    # 8. Attempt to set another value that, combined with the first, would exceed the limit
+    echo -e "${INFO_EMOJI} Attempting to set another value of size $value_size_under (should fail)"
+    run_insic_with_key "$api_key" "" "set" "$value_key_3" "$value_under"
+    expect_error "Second value set exceeds remaining disk space" $? "$CMD_OUTPUT" "disk limit exceeded"
 
-    # 9. Check usage is unchanged since the last successful upload
+    # 9. Check usage is unchanged since the last successful set
     run_insic_with_key "$api_key" "" "api" "limits"
-    expect_success "Get limits after second failed upload" $? "$CMD_OUTPUT" "Current Usage"
-    expect_success "Check disk usage is still $file_size_under" $? "$CMD_OUTPUT" "Bytes on Disk:     $file_size_under"
-
+    expect_success "Get limits after second failed set" $? "$CMD_OUTPUT" "Current Usage"
+    expect_success "Check disk usage is still $value_size_under" $? "$CMD_OUTPUT" "Bytes on Disk:     $value_size_under"
 
     # 10. Cleanup
     echo -e "${INFO_EMOJI} Cleanup for disk usage limit test"
-    rm -f "$test_blob_file_over"
-    rm -f "$test_blob_file_under"
     run_insic "api" "delete" "$api_key"
     expect_success "Delete API key for cleanup" $? "$CMD_OUTPUT" "OK"
 }

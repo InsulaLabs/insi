@@ -1,6 +1,6 @@
 # FWI
 
-FWI (`github.com/InsulaLabs/insi/fwi`) is the high-level Go library for Insi. It uses a root client to create and load entities, then gives each entity scoped access to values, cache, events, blobs, and aliases.
+FWI (`github.com/InsulaLabs/insi/fwi`) is the high-level Go library for Insi. It uses a root client to create and load entities, then gives each entity scoped access to values, cache, events, and aliases.
 
 See [examples/fwi-usage/main.go](../examples/fwi-usage/main.go) for a complete program.
 
@@ -64,10 +64,9 @@ An `Entity` exposes:
 
 - `GetName()`, `GetKey()`, `GetUUID()`
 - `GetValueStore()`, `GetCacheStore()`
-- `GetEvents()`, `GetBlobs()`, `GetAliasManager()`
+- `GetEvents()`, `GetAliasManager()`
 - `Bump(ctx, key, delta)`
 - `GetUsageInfo(ctx)`
-- `GetFS()` — virtual filesystem; see below
 
 ## Value store and cache
 
@@ -110,17 +109,6 @@ n, err := events.Purge(ctx) // purges this entity on every configured node
 
 Topics are additionally scoped by FWI when `PushScope` is used.
 
-## Blobs
-
-```go
-blobs := entity.GetBlobs()
-_ = blobs.Set(ctx, "readme.txt", "hello")
-_ = blobs.SetReader(ctx, "archive.bin", reader)
-rc, err := blobs.Get(ctx, "readme.txt")
-_ = blobs.Delete(ctx, "readme.txt")
-keys, err := blobs.IterateKeys(ctx, "", 0, 100)
-```
-
 ## Aliases
 
 ```go
@@ -128,10 +116,6 @@ alias, err := entity.GetAliasManager().MakeAlias(ctx)
 aliases, err := entity.GetAliasManager().ListAliases(ctx)
 err = entity.GetAliasManager().DeleteAlias(ctx, alias)
 ```
-
-## Virtual filesystem
-
-`entity.GetFS()` returns an `FS` implementation backed by the value store and blob store. The package marks this filesystem as not ready for general use. [examples/fwi-fs/main.go](../examples/fwi-fs/main.go) exercises the current API.
 
 ## Lower-level client
 

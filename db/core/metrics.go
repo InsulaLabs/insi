@@ -16,7 +16,6 @@ type Counters struct {
 	OP_Cache       atomic.Uint64
 	OP_Events      atomic.Uint64
 	OP_Subscribers atomic.Uint64
-	OP_Blobs       atomic.Uint64
 	OP_System      atomic.Uint64
 }
 
@@ -25,14 +24,12 @@ func (c *Counters) Diff(other *Counters) *Counters {
 	cache := c.OP_Cache.Load() - other.OP_Cache.Load()
 	events := c.OP_Events.Load() - other.OP_Events.Load()
 	subscribers := c.OP_Subscribers.Load() - other.OP_Subscribers.Load()
-	blobs := c.OP_Blobs.Load() - other.OP_Blobs.Load()
 	system := c.OP_System.Load() - other.OP_System.Load()
 	res := Counters{}
 	res.OP_VS.Store(vs)
 	res.OP_Cache.Store(cache)
 	res.OP_Events.Store(events)
 	res.OP_Subscribers.Store(subscribers)
-	res.OP_Blobs.Store(blobs)
 	res.OP_System.Store(system)
 	return &res
 }
@@ -76,11 +73,6 @@ func (c *Core) IndSubscribersOp() {
 	c.metrics.ActiveCounters.OP_Subscribers.Add(1)
 }
 
-func (c *Core) IndBlobsOp() {
-	// add to in-memory monotonic counter
-	c.metrics.ActiveCounters.OP_Blobs.Add(1)
-}
-
 func (c *Core) IndSystemOp() {
 	// add to in-memory monotonic counter
 	c.metrics.ActiveCounters.OP_System.Add(1)
@@ -98,7 +90,6 @@ func (c *Core) UpdateCounters() {
 		c.metrics.PreviousCounters.OP_Cache.Store(c.metrics.ActiveCounters.OP_Cache.Load())
 		c.metrics.PreviousCounters.OP_Events.Store(c.metrics.ActiveCounters.OP_Events.Load())
 		c.metrics.PreviousCounters.OP_Subscribers.Store(c.metrics.ActiveCounters.OP_Subscribers.Load())
-		c.metrics.PreviousCounters.OP_Blobs.Store(c.metrics.ActiveCounters.OP_Blobs.Load())
 		c.metrics.PreviousCounters.OP_System.Store(c.metrics.ActiveCounters.OP_System.Load())
 		return
 	}
@@ -116,14 +107,12 @@ func (c *Core) UpdateCounters() {
 	c.metrics.CountersPerSecond.OP_Cache = float64(diff.OP_Cache.Load()) / elapsed
 	c.metrics.CountersPerSecond.OP_Events = float64(diff.OP_Events.Load()) / elapsed
 	c.metrics.CountersPerSecond.OP_Subscribers = float64(diff.OP_Subscribers.Load()) / elapsed
-	c.metrics.CountersPerSecond.OP_Blobs = float64(diff.OP_Blobs.Load()) / elapsed
 	c.metrics.CountersPerSecond.OP_System = float64(diff.OP_System.Load()) / elapsed
 	// Update PreviousCounters for the next interval
 	c.metrics.PreviousCounters.OP_VS.Store(c.metrics.ActiveCounters.OP_VS.Load())
 	c.metrics.PreviousCounters.OP_Cache.Store(c.metrics.ActiveCounters.OP_Cache.Load())
 	c.metrics.PreviousCounters.OP_Events.Store(c.metrics.ActiveCounters.OP_Events.Load())
 	c.metrics.PreviousCounters.OP_Subscribers.Store(c.metrics.ActiveCounters.OP_Subscribers.Load())
-	c.metrics.PreviousCounters.OP_Blobs.Store(c.metrics.ActiveCounters.OP_Blobs.Load())
 	c.metrics.PreviousCounters.OP_System.Store(c.metrics.ActiveCounters.OP_System.Load())
 	c.metrics.LastPeriod = now
 
@@ -132,7 +121,6 @@ func (c *Core) UpdateCounters() {
 		"cache", fmt.Sprintf("%.2f", c.metrics.CountersPerSecond.OP_Cache),
 		"events", fmt.Sprintf("%.2f", c.metrics.CountersPerSecond.OP_Events),
 		"subscribers", fmt.Sprintf("%.2f", c.metrics.CountersPerSecond.OP_Subscribers),
-		"blobs", fmt.Sprintf("%.2f", c.metrics.CountersPerSecond.OP_Blobs),
 		"system", fmt.Sprintf("%.2f", c.metrics.CountersPerSecond.OP_System),
 	)
 }

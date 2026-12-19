@@ -51,7 +51,7 @@ func WithRetries[R any](ctx context.Context, retries int, logger *slog.Logger, f
 
 		if errors.Is(err, ErrKeyNotFound) || errors.Is(err, ErrConflict) ||
 			errors.Is(err, ErrAPIKeyNotFound) || errors.Is(err, ErrTokenNotFound) ||
-			errors.Is(err, ErrTokenInvalid) || errors.Is(err, ErrHashMismatch) {
+			errors.Is(err, ErrTokenInvalid) {
 			var zero R
 			return zero, err
 		}

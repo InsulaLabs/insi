@@ -81,15 +81,6 @@ insic cache iterate prefix <prefix> [offset] [limit]
 
 Iterate defaults are offset `0` and limit `100` when those arguments are omitted.
 
-### Blob commands
-
-```bash
-insic blob upload <key> <filepath>
-insic blob download <key> <output_path>
-insic blob delete <key>
-insic blob iterate <prefix> [offset] [limit]
-```
-
 ### Event commands
 
 ```bash

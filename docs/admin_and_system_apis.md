@@ -145,7 +145,6 @@ The response matches `GET /db/api/v1/limits`: `{ "usage": ..., "max_limits": ...
   "op_cache": 23.12,
   "op_events": 8.90,
   "op_subscribers": 2.34,
-  "op_blobs": 12.45,
   "op_system": 5.67
 }
 ```

@@ -35,9 +35,9 @@
 #### V. Data Scoping & Resource Inheritance
 -   [x] ✅ **Shared Data Scope (Read/Write):** An alias can read data created by its parent and write data readable by its parent and sibling aliases.
 -   [x] ✅ **Cross-Alias Data Access:** Multiple aliases of the same parent can read and write to each other's data within the shared scope. (e.g., alias1 sets a value, alias2 reads it, alias3 updates it, and the parent can see the final result).
--   [x] ✅ **Shared Limits:** An alias should operate under the resource limits of its parent. (e.g., set a low disk limit on the parent, then have the alias attempt to upload a large blob and expect it to fail).
+-   [x] ✅ **Shared Limits:** An alias should operate under the resource limits of its parent. (e.g., set a low disk limit on the parent, then have the alias attempt to set a large value and expect it to fail).
 
 #### VI. Cleanup on Primary Key Deletion (Tombstone)
 -   [x] ✅ **Parent Key Deletion:** A primary key can be deleted, which triggers the tombstone process.
 -   [x] ✅ **Verify Alias Invalidation:** After a primary key is deleted and the cleanup process runs, all of its former aliases are invalidated and can no longer be used.
--   [x] ✅ **Verify Data Deletion:** This is difficult to verify with an external script, but the core goal of the tombstone is that all data associated with the key's `DataScopeUUID` is deleted from the store. We do this by generating blobs (a record that must be manually cleaned up by the server) and then deleting the key. After a period, we check to ensure the blobs are gone.
+-   [x] ✅ **Verify Data Deletion:** After a parent key is deleted, the tombstone runner removes value-store keys under that entity's `DataScopeUUID`. The test writes a value, deletes the parent key, waits for cleanup, then checks that the deleted key cannot read the value and insight no longer lists the entity. Entity metadata is removed only after the `{data_scope_uuid}:` prefix is empty.

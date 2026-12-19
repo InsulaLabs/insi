@@ -2,14 +2,14 @@
 
 This document outlines the test coverage provided by the `usage.sh` script, which validates the enforcement of resource limits (disk, memory, events, subscribers) for API keys.
 
-#### I. Disk Usage Limits (`blob` storage)
+#### I. Disk Usage Limits (value store)
 -   [x] ✅ **Set Disk Limit:** A root user can set a per-key disk storage limit (`--disk`).
--   [x] ✅ **Verify Initial State:** A key's disk usage correctly reports as zero before any blobs are uploaded.
--   [x] ✅ **Enforce Limit (Single Upload):** An attempt to upload a single blob larger than the key's total limit is correctly rejected with a "disk limit exceeded" error.
--   [x] ✅ **No Usage on Failure:** A failed upload does not consume any of the key's disk quota.
--   [x] ✅ **Allow Usage (Under Limit):** An upload smaller than the limit is successful.
--   [x] ✅ **Track Usage:** After a successful upload, the key's `limits` report correctly reflects the new amount of "Bytes on Disk".
--   [x] ✅ **Enforce Limit (Cumulative):** An attempt to upload a second blob that would cause the *total* usage to exceed the limit is correctly rejected.
+-   [x] ✅ **Verify Initial State:** A key's disk usage correctly reports as zero before any values are stored.
+-   [x] ✅ **Enforce Limit (Single Set):** An attempt to set a single value larger than the key's total limit is correctly rejected with a "disk limit exceeded" error.
+-   [x] ✅ **No Usage on Failure:** A failed set does not consume any of the key's disk quota.
+-   [x] ✅ **Allow Usage (Under Limit):** A set smaller than the limit is successful.
+-   [x] ✅ **Track Usage:** After a successful set, the key's `limits` report correctly reflects the new amount of "Bytes on Disk".
+-   [x] ✅ **Enforce Limit (Cumulative):** An attempt to set a second value that would cause the *total* usage to exceed the limit is correctly rejected.
 -   [x] ✅ **Key Deletion Cleanup:** The test cleans up the key and its associated data after the test.
 
 #### II. Memory Usage Limits (`cache`)

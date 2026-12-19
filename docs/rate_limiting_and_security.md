@@ -55,7 +55,7 @@ rateLimiters:
 
 Categories:
 
-- **values**: value store and blob routes
+- **values**: value store routes
 - **cache**: cache routes
 - **events**: publish, subscribe, purge, shake
 - **system**: ping, limits, aliases
@@ -76,7 +76,7 @@ X-RateLimit-Burst: 1500
 
 Each entity has independent data and event rates:
 
-- Data default: 25 requests per second (`set`, `get`, cache, blobs, and similar)
+- Data default: 25 requests per second (`set`, `get`, cache, and similar)
 - Event default: 10 requests per second (publish, subscribe, purge, shake)
 
 These limits are stored per entity and can be changed with the admin limits API. A per-key rejection returns `429` and `Retry-After`. It does not add `X-RateLimit-Limit` or `X-RateLimit-Burst`.
@@ -96,7 +96,7 @@ Event quota reset starts when the limit is first hit. Further publishes are reje
 
 ## Public and private bindings
 
-**Public** (`publicBinding`): value store, cache, blobs, events, ping, caller limits, aliases.
+**Public** (`publicBinding`): value store, cache, events, ping, caller limits, aliases.
 
 **Private** (`privateBinding`): join, `/db/api/v1/admin/*`, `/db/internal/v1/*`, and `/db/api/v1/extension/process/*`.
 
@@ -130,9 +130,7 @@ The sample `cluster.yaml` sets `cache.keys: 1m`. `insid --new-cfg` generates `1h
 
 ## Tombstones
 
-API key deletion writes `internal:api_key_tombstone:<key_uuid>`. The leader runner executes every 30 seconds and processes up to 1024 tombstones. Current cleanup iterates blob metadata under `blob:<data_scope_uuid>:`, then aliases and key metadata. See [api_keys.md](api_keys.md).
-
-Blob deletion writes `_:blob:tombstone:` plus the blob metadata key and is collected on a 30-second cycle.
+API key deletion writes `internal:api_key_tombstone:<key_uuid>`. The leader runner executes every 30 seconds and processes up to 1024 tombstones. Cleanup iterates value-store keys under `<data_scope_uuid>:`, then aliases and key metadata. See [api_keys.md](api_keys.md).
 
 ## Limits API
 

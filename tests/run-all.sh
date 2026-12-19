@@ -31,7 +31,7 @@ function run_test_script() {
     
     # Capture both stdout and stderr, and save to temp file for analysis
     local temp_output="/tmp/test_output_$$.txt"
-    $1 /tmp/insi-test-cluster/insic 2>&1 | tee "$temp_output"
+    bash "$1" /tmp/insi-test-cluster/insic 2>&1 | tee "$temp_output"
     local exit_code=${PIPESTATUS[0]}
     
     # Check for failure patterns in output even if exit code is 0
@@ -96,10 +96,6 @@ echo "✅ Success: get-set-delete.sh completed."
 echo "🚀 Running cache-cas-setnx.sh..."
 run_test_script /tmp/insi-test-cluster/cache-cas-setnx.sh
 echo "✅ Success: cache-cas-setnx.sh completed."
-
-echo "🚀 Running blob.sh..."
-run_test_script /tmp/insi-test-cluster/blob.sh
-echo "✅ Success: blob.sh completed."
 
 
 sleep 5 # wait for insid to finish stopping and logging out

@@ -32,7 +32,7 @@ type Limits struct {
 	EventsEmitted *int64 `json:"events_emitted,omitempty"`
 	Subscribers   *int64 `json:"subscribers,omitempty"`
 
-	RPSDataLimit  *int64 `json:"rate_per_second_data_limit,omitempty"`  // cache blob and vs rates per second
+	RPSDataLimit  *int64 `json:"rate_per_second_data_limit,omitempty"`  // cache and vs rates per second
 	RPSEventLimit *int64 `json:"rate_per_second_event_limit,omitempty"` // event pub/sub rates per second
 }
 

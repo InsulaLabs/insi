@@ -18,14 +18,14 @@ Administrative, join, internal, and process-extension endpoints require the syst
 
 ### Bindings
 
-- **Public**: data, cache, blobs, events, ping, caller limits, aliases
+- **Public**: data, cache, events, ping, caller limits, aliases
 - **Private**: `db/api/v1/join`, `db/api/v1/admin/*`, `db/api/v1/extension/*`, and `db/internal/v1/*`
 
 The Go client chooses the private base URL for join, admin, and extension paths.
 
 ### Content type
 
-JSON POST bodies use `Content-Type: application/json`. Blob uploads use `multipart/form-data`.
+JSON POST bodies use `Content-Type: application/json`.
 
 ### JSON field names
 
@@ -44,7 +44,7 @@ Event subscribe is accepted by the contacted node. If a write-forwarding path ev
   - `X-Current-Memory-Usage`, `X-Memory-Usage-Limit`
   - `X-Current-Events`, `X-Events-Limit`
 - **401**: Invalid or missing API key. Some handlers return `{ "error_type": "...", "message": "..." }`.
-- **404**: Missing key or blob, or no keys for some iterate operations
+- **404**: Missing key, or no keys for some iterate operations
 - **409** / **412**: Failed SetNX or CAS
 - **429**: Rate limited. Headers include `Retry-After`. IP limits also include `X-RateLimit-Limit` and `X-RateLimit-Burst`.
 - **502**: Follower could not proxy to the leader
@@ -107,32 +107,6 @@ Cache operations use the same payloads as the value store.
 - `GET /db/api/v1/cache/iterate/prefix?prefix=&offset=&limit=`
 
 Cache iterate returns a raw JSON array of strings. Missing offset or limit default to `0` and `100`. Limit is capped at `1000`.
-
-## Blobs
-
-### Upload
-
-- `POST /db/api/v1/blob/set`
-- `multipart/form-data` with `key` and file field `blob`
-- Existing blob: `400` and `X-Blob-Already-Exists`
-- Active tombstone: `400`, `X-Blob-Tombstone-Exists`, `X-Time-Until-Next-Tombstone-Cycle`
-
-### Download
-
-- `GET /db/api/v1/blob/get?key=`
-- Success: raw bytes
-- Missing or tombstoned: `404`
-
-### Delete
-
-- `POST /db/api/v1/blob/delete`
-- Body: `{ "key": "string" }`
-- Success: `202 Accepted`
-
-### Iterate
-
-- `GET /db/api/v1/blob/iterate/prefix?prefix=&offset=&limit=`
-- Success: `{ "data": ["key1"] }`
 
 ## Events
 
@@ -259,7 +233,6 @@ Admin and join routes use the private binding and the root key.
   "op_cache": 5.67,
   "op_events": 8.90,
   "op_subscribers": 1.23,
-  "op_blobs": 4.56,
   "op_system": 7.89
 }
 ```

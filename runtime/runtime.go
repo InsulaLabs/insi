@@ -166,7 +166,6 @@ func New(ctx context.Context, args []string, defaultConfigFile string) (*Runtime
 	*/
 	for _, useCase := range []string{
 		"set", "get", "delete", "iterate",
-		"setObject", "getObject", "deleteObject", "iterateObject", "getObjectList",
 		"setCache", "getCache", "deleteCache",
 		"publishEvent",
 	} {

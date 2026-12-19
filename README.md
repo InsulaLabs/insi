@@ -1,6 +1,6 @@
 # Insi
 
-A distributed data platform that provides persistent storage, caching, blob storage, and real-time events through a unified HTTPS API. Built for developers who need a multi-tenant backend without running a separate database, cache, and pub/sub stack.
+A distributed data platform that provides persistent storage, caching, and real-time events through a unified HTTPS API. Built for developers who need a multi-tenant backend without running a separate database, cache, and pub/sub stack.
 
 ## What is Insi?
 
@@ -8,7 +8,6 @@ Insi is a Raft-backed data platform that combines several services behind one AP
 
 - **Value Store**: Durable key-value storage
 - **Cache**: In-memory key-value storage for temporary data
-- **Blobs**: Binary object storage with cluster replication
 - **Events**: Real-time pub/sub over WebSockets
 - **Multi-Tenancy**: Data isolation using API keys and entities
 - **Clustering**: Built-in Raft consensus for fault tolerance
@@ -99,7 +98,7 @@ The server also accepts a raw key in `Authorization` with no `Bearer` prefix. Th
 
 Every application using Insi gets its own **entity** with a unique API key. An entity is an isolated workspace:
 
-- **Automatic namespacing**: Keys, blobs, and event topics are scoped to the entity
+- **Automatic namespacing**: Keys and event topics are scoped to the entity
 - **Resource limits**: Memory, disk, event, subscriber, and request-rate limits per entity
 - **Aliases**: An entity root key can mint up to 16 subordinate keys that share the same data scope
 
@@ -132,16 +131,7 @@ GET  /cache/iterate/prefix
 
 Cache data is held in memory and is lost on restart. Cache mutations still go through Raft.
 
-#### 3. Blobs
-
-```bash
-POST /blob/set            # multipart upload (`key` + `blob`)
-GET  /blob/get?key=       # Download
-POST /blob/delete         # Tombstone for later garbage collection
-GET  /blob/iterate/prefix # List blob keys by prefix
-```
-
-#### 4. Events (pub/sub)
+#### 3. Events (pub/sub)
 
 ```bash
 POST /events              # Publish a JSON payload to a topic
@@ -254,7 +244,6 @@ Browser WebSocket clients cannot set an `Authorization` header on the handshake 
 - **[Operational Guide](docs/operational_guide.md)** — operations, backup, and troubleshooting
 - **[API Keys and Security](docs/api_keys.md)** — authentication, aliases, and entity lifecycle
 - **[Value Store and Cache](docs/value_store_and_cache.md)** — key-value APIs
-- **[Blob Storage](docs/blob.md)** — binary object storage
 - **[Events](docs/events.md)** — publish, subscribe, purge, and shake
 - **[Clustering](docs/clustering_and_distribution.md)** — multi-node deployment
 - **[Admin APIs](docs/admin_and_system_apis.md)** — private-binding management endpoints
@@ -343,5 +332,4 @@ make cross    # Cross-compile insid and insic
 - **Consensus**: HashiCorp Raft
 - **Writes**: Followers reverse-proxy write requests to the current leader
 - **Reads**: Any node can serve reads from its local FSM state
-- **Blobs**: Files stored per node and replicated after upload
-- **Isolation**: User keys, blob metadata, and event topics are prefixed with the entity data-scope UUID
+- **Isolation**: User keys and event topics are prefixed with the entity data-scope UUID
