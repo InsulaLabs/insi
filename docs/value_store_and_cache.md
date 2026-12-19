@@ -1,227 +1,165 @@
-# Value Store and Cache Systems
+# Value Store and Cache
 
-InsiDB provides two complementary key-value storage systems: the **Value Store** (persistent disk storage) and the **Cache** (in-memory storage). Both systems share similar APIs and operations but differ in their storage characteristics, performance profiles, and resource accounting.
+Insi provides two key-value stores: the **value store** (persistent disk storage) and the **cache** (in-memory storage). Both require a valid API key. Writes are reverse-proxied to the Raft leader. Reads can be served by any node.
 
 ## Overview
 
-### Value Store
-- **Storage**: Persistent disk-based storage
-- **Durability**: Data survives restarts and crashes
-- **Performance**: Slower access, optimized for reliability
-- **Resource Accounting**: Counts against `bytes_on_disk` limits
-- **Use Cases**: Long-term data storage, configuration, state management
+### Value store
 
-### Cache  
-- **Storage**: In-memory volatile storage
-- **Durability**: Data is lost on restart/crash
-- **Performance**: Fast access, optimized for speed
-- **Resource Accounting**: Counts against `bytes_in_memory` limits  
-- **Use Cases**: Temporary data, session storage, performance optimization
+- **Storage**: Persistent BadgerDB on disk
+- **Durability**: Survives restarts
+- **Resource accounting**: Counts against `bytes_on_disk`
+- **Use cases**: Application state, configuration, durable records
 
-## Common Operations
+### Cache
 
-Both systems support identical operations with similar semantics:
+- **Storage**: In-memory BadgerDB
+- **Durability**: Lost on restart or crash
+- **Resource accounting**: Counts against `bytes_in_memory`
+- **Use cases**: Sessions, temporary state, derived data
 
-### Read Operations
+Cache mutations still go through the Raft log so every node applies the same in-memory updates.
 
-#### Get Value
-- **Value Store**: `GET /db/api/v1/vs?key=<key>`
-- **Cache**: `GET /db/api/v1/cache?key=<key>`
+## Authentication and routing
 
-Retrieves a single value by key. Returns 404 if key doesn't exist.
+- Send the API key in `Authorization`. The server accepts a raw key or `Bearer <key>`.
+- Value-store and cache routes are on the **public** binding.
+- Write operations (`set`, `delete`, `setnx`, `cas`, `bump`, and the cache equivalents) are forwarded to the leader. The client receives the leader's response.
 
-**Response Format:**
+## Value store operations
+
+### Get
+
+`GET /db/api/v1/get?key=<key>`
+
+Returns `404` if the key does not exist.
+
 ```json
-{
-  "data": "value"
-}
+{ "data": "value" }
 ```
 
-#### Iterate Keys by Prefix
-- **Value Store**: `GET /db/api/v1/vs/iterate?prefix=<prefix>&offset=<offset>&limit=<limit>`
-- **Cache**: `GET /db/api/v1/cache/iterate?prefix=<prefix>&offset=<offset>&limit=<limit>`
+### Set
 
-Returns an array of keys matching the given prefix with pagination support.
+`POST /db/api/v1/set`
 
-**Parameters:**
-- `prefix`: Key prefix to match (required for non-root users)
-- `offset`: Number of keys to skip (default: 0)
-- `limit`: Maximum keys to return (default: 100, max: 1000)
-
-**Response Format:**
 ```json
-["key1", "key2", "key3"]
+{ "key": "example_key", "value": "example_value" }
 ```
 
-### Write Operations
+Success is `200` with an empty body.
 
-#### Set Value
-- **Value Store**: `POST /db/api/v1/vs`
-- **Cache**: `POST /db/api/v1/cache`
+### Set if not exists
 
-Creates or updates a key-value pair.
+`POST /db/api/v1/setnx`
 
-**Request Body:**
+Same body as set. Returns `409 Conflict` if the key already exists.
+
+### Compare and swap
+
+`POST /db/api/v1/cas`
+
 ```json
 {
   "key": "example_key",
-  "value": "example_value"
-}
-```
-
-#### Set if Not Exists (SETNX)
-- **Value Store**: `POST /db/api/v1/vs/setnx`
-- **Cache**: `POST /db/api/v1/cache/setnx`
-
-Creates a key-value pair only if the key doesn't already exist. Returns 409 (Conflict) if key exists.
-
-#### Compare and Swap (CAS)
-- **Value Store**: `POST /db/api/v1/vs/cas`
-- **Cache**: `POST /db/api/v1/cache/cas`
-
-Atomically updates a value only if the current value matches the expected old value.
-
-**Request Body:**
-```json
-{
-  "key": "example_key",
-  "old_value": "expected_current_value", 
+  "old_value": "expected_current_value",
   "new_value": "new_value"
 }
 ```
 
-Returns 409 (Conflict) if the current value doesn't match `old_value`.
+- `412 Precondition Failed` if the key does not exist
+- `409 Conflict` if the current value does not match `old_value`
 
-#### Delete
-- **Value Store**: `DELETE /db/api/v1/vs`
-- **Cache**: `DELETE /db/api/v1/cache`
+### Delete
 
-Removes a key-value pair.
+`POST /db/api/v1/delete`
 
-**Request Body:**
 ```json
-{
-  "key": "example_key"
-}
+{ "key": "example_key" }
 ```
 
-### Value Store Exclusive Operations
+Deleting a missing key returns `200`.
 
-#### Bump Integer
-- **Endpoint**: `POST /db/api/v1/vs/bump`
+### Iterate by prefix
 
-Atomically increments or decrements an integer value stored as a string. **Important**: When subtracting (negative values), the result is floored at "0" and cannot go below zero.
+`GET /db/api/v1/iterate/prefix?prefix=<prefix>&offset=<offset>&limit=<limit>`
 
-**Request Body:**
+`offset` and `limit` are required query parameters and must parse as integers. A non-positive `limit` becomes `100`. There is no 1000 cap on this endpoint.
+
+A trailing `*` on `prefix` is stripped. An empty result returns `404`.
+
 ```json
-{
-  "key": "counter_key",
-  "value": "5"  // Amount to add (can be negative for subtraction)
-}
+{ "data": ["key1", "key2", "key3"] }
 ```
 
-**Requirements:**
-- Existing value must be a valid integer string
-- Increment value must be a valid integer string
-- If key doesn't exist, it's treated as "0"
-- **Floor Behavior**: Results below 0 are automatically set to "0"
+### Bump
 
-**Examples:**
-- Current value: "10", bump: "-3" → Result: "7"
-- Current value: "5", bump: "-10" → Result: "0" (floored)
-- Current value: "0", bump: "-5" → Result: "0" (floored)
+`POST /db/api/v1/bump`
 
-## Resource Management
-
-### Storage Limits
-Both systems enforce resource limits but track different metrics:
-
-- **Value Store**: Operations count against the API key's `bytes_on_disk` limit
-- **Cache**: Operations count against the API key's `bytes_in_memory` limit
-
-### Size Calculations
-Storage usage is calculated as:
-```
-total_size = len(key) + len(value)
+```json
+{ "key": "counter_key", "value": "5" }
 ```
 
-For updates, only the delta (difference) is applied to usage tracking.
+`value` is a signed integer delta encoded as a string.
 
-### Limit Exceeded Responses
-When storage limits are exceeded, both systems return:
-- **Status**: 400 Bad Request
-- **Headers**: 
-  - `X-Current-Memory-Usage` or `X-Current-Disk-Usage`: Current usage in bytes
-  - `X-Memory-Usage-Limit` or `X-Disk-Usage-Limit`: Maximum allowed bytes
-- **Body**: "Memory usage limit exceeded" or "Disk usage limit exceeded"
+- Missing keys are treated as `"0"`
+- Existing values must be integer strings
+- Negative results are floored at `"0"`
 
-## Data Scoping and Security
+Examples:
 
-### Automatic Key Prefixing
-All keys are automatically prefixed with the API key's data scope UUID:
+- `"10"` bumped by `"-3"` becomes `"7"`
+- `"5"` bumped by `"-10"` becomes `"0"`
+
+## Cache operations
+
+Cache routes mirror the value store, with these path and response differences:
+
+| Operation | Method and path |
+|-----------|-----------------|
+| Set | `POST /db/api/v1/cache/set` |
+| Get | `GET /db/api/v1/cache/get?key=<key>` |
+| Delete | `POST /db/api/v1/cache/delete` |
+| SetNX | `POST /db/api/v1/cache/setnx` |
+| CAS | `POST /db/api/v1/cache/cas` |
+| Iterate | `GET /db/api/v1/cache/iterate/prefix?prefix=&offset=&limit=` |
+
+Cache get returns `{ "data": "value" }`. Cache delete accepts `{ "key": "..." }`.
+
+Cache iterate treats missing or invalid `offset`/`limit` as `0` and `100`. `limit` is capped at `1000`. The response is a raw JSON array of strings, not a `{ "data": ... }` object:
+
+```json
+["key1", "key2", "key3"]
 ```
-stored_key = "<data_scope_uuid>:<user_provided_key>"
-```
 
-This ensures complete data isolation between different API keys.
+Cache CAS returns `412` if the key is missing or if the FSM swap fails, and `409` if the current value does not match `old_value`.
 
-### Response Key Trimming
-When returning keys to clients (e.g., in iterate operations), the internal prefix is automatically removed, so users only see their original key names.
+## Resource management
 
-### Authentication and Rate Limiting
-Both systems require:
-- **Authentication**: Valid API key via Authorization header
-- **Rate Limiting**: Subject to the key's `rate_per_second_data_limit`
-- **Leadership**: Write operations must be performed on the leader node
+- Value store operations count against `bytes_on_disk`
+- Cache operations count against `bytes_in_memory`
+- Usage is `len(key) + len(value)` for the stored pair; updates apply the size delta
 
-## Size Constraints
+When a storage limit is exceeded, the API returns `400 Bad Request` with:
 
-### Maximum Sizes
-Both systems enforce size limits to prevent abuse:
-- **Keys**: Must not exceed `MaxValueSize` 
-- **Values**: Must not exceed `MaxValueSize`
+- `X-Current-Disk-Usage` and `X-Disk-Usage-Limit`, or
+- `X-Current-Memory-Usage` and `X-Memory-Usage-Limit`
 
-Requests exceeding these limits return 400 Bad Request with "Key is too large" or "Value is too large".
+## Data scoping
 
-## Performance Characteristics
+User keys are stored as `<data_scope_uuid>:<user_key>`. Iterate responses strip that prefix so clients see the original key names.
 
-### Value Store
-- **Persistence**: Data survives restarts and failures
-- **Consistency**: Strongly consistent across the cluster
-- **Latency**: Higher latency due to disk I/O
-- **Capacity**: Limited by available disk space and configured limits
+## Size limits
 
-### Cache
-- **Volatility**: Data is lost on restart or failure
-- **Consistency**: Strongly consistent across the cluster
-- **Latency**: Lower latency due to memory access
-- **Capacity**: Limited by available memory and configured limits
+Keys and values must not exceed `MaxValueSize` (1 MiB). Oversized requests return `400` with `Key is too large` or `Value is too large`.
 
-## Use Case Recommendations
+## Error handling
 
-### Use Value Store For:
-- Configuration data
-- User profiles and settings  
-- Application state that must survive restarts
-- Data that requires durability guarantees
-- Large datasets where persistence is critical
-
-### Use Cache For:
-- Session data and temporary state
-- Computed results and derived data
-- Frequently accessed data requiring fast retrieval
-- Data that can be regenerated if lost
-- Short-lived data with time-based relevance
-
-## Error Handling
-
-### Common Error Responses
-- **401 Unauthorized**: Invalid or missing API key
-- **400 Bad Request**: Invalid request format, missing parameters, or size limits exceeded
-- **404 Not Found**: Key doesn't exist (for GET operations)
-- **409 Conflict**: Key already exists (SETNX) or value changed (CAS)
-- **429 Too Many Requests**: Rate limit exceeded
-- **500 Internal Server Error**: Server-side processing errors
-
-### Resource Limit Headers
-When limits are exceeded, responses include helpful headers showing current usage and limits, allowing clients to understand their resource consumption. 
+- **401 Unauthorized**: Missing or invalid API key
+- **400 Bad Request**: Invalid payload, missing parameters, size limits, or quota limits
+- **404 Not Found**: Key missing on get, or no keys for a value-store prefix iterate
+- **409 Conflict**: SetNX key exists, or CAS value changed
+- **412 Precondition Failed**: CAS target key does not exist
+- **429 Too Many Requests**: IP or per-key rate limit exceeded
+- **500 Internal Server Error**: Server-side failure
+- **502 Bad Gateway**: Follower could not forward the write to the leader
+- **503 Service Unavailable**: Leader address could not be resolved

@@ -1,18 +1,17 @@
 # Insi
 
-A high-performance, distributed data platform that provides persistent storage, caching, and real-time events through a unified HTTP API. Built for developers who need a scalable, secure backend without operational complexity.
+A distributed data platform that provides persistent storage, caching, blob storage, and real-time events through a unified HTTPS API. Built for developers who need a multi-tenant backend without running a separate database, cache, and pub/sub stack.
 
 ## What is Insi?
 
-Insi is a distributed database designed to replace multiple services with a single, coherent platform:
+Insi is a Raft-backed data platform that combines several services behind one API:
 
-- **Key-Value Store**: Durable, persistent storage for your application data
-- **Cache**: High-speed, in-memory storage for temporary data and performance optimization  
-- **Events**: Real-time pub/sub messaging for live updates and coordination
-- **Multi-Tenancy**: Secure data isolation using API keys and "Entities"
-- **Clustering**: Built-in Raft consensus for fault tolerance and high availability
-
-Perfect for web applications, microservices, IoT systems, and any project needing a reliable data backend.
+- **Value Store**: Durable key-value storage
+- **Cache**: In-memory key-value storage for temporary data
+- **Blobs**: Binary object storage with cluster replication
+- **Events**: Real-time pub/sub over WebSockets
+- **Multi-Tenancy**: Data isolation using API keys and entities
+- **Clustering**: Built-in Raft consensus for fault tolerance
 
 ## Quick Start
 
@@ -24,136 +23,210 @@ cd insi
 make all
 ```
 
-This creates three binaries in `build/`:
-- `insid` - The database server
-- `insic` - Command-line client  
+This creates two binaries in `build/` and copies `cluster.yaml` next to them:
 
-### 2. Start a Single Node
+- `insid` — the database server
+- `insic` — the command-line client
+
+### 2. Configure the cluster
+
+Edit `cluster.yaml` before first start. The sample file uses camelCase keys and local HTTPS ports:
+
+- Public API: `127.0.0.1:8443` (node0)
+- Private/admin API: `127.0.0.1:8446` (node0)
+- Raft: `127.0.0.1:2222` (node0)
+
+`insid` requires TLS when `serverMustUseTLS` is true. If `insiHome/keys` is missing, the server generates a self-signed certificate on first launch. See [docs/configuration.md](docs/configuration.md).
+
+### 3. Start the cluster
 
 ```bash
-# Start server with default configuration
+# Run every node defined in the config
 ./build/insid --host --config cluster.yaml
+
+# Or run a single node
+./build/insid --as node0 --config cluster.yaml
 ```
 
-### 3. Get Your Root API Key
+Exactly one of `--host` or `--as` is required.
+
+### 4. Derive the root API key
+
+The system root key is derived from `instanceSecret`:
+
+1. SHA-256 of the secret
+2. Hex-encode the digest
+3. Base64-encode that hex string
 
 ```bash
-# Extract the root key from your cluster configuration
-grep instanceSecret cluster.yaml
-# Use this to derive your administrative key
+# With a local cluster.yaml, insic can derive the root key for you
+./build/insic --root ping
 ```
 
-### 4. Create Your First Entity (API Key)
+### 5. Create your first entity (API key)
 
 ```bash
-# Create a new API key for your application
-./build/insic admin create-key myapp
+./build/insic --root api add myapp
 ```
 
-### 5. Store and Retrieve Data
+Export the returned key for later commands:
+
+```bash
+export INSI_API_KEY='insi_...'
+```
+
+### 6. Store and retrieve data
+
+The sample cluster serves HTTPS with a self-signed certificate, so curl needs `-k`:
 
 ```bash
 # Set a value
-curl -X POST http://localhost:8080/db/api/v1/set \
-  -H "Authorization: Bearer YOUR_API_KEY" \
+curl -k -X POST https://localhost:8443/db/api/v1/set \
+  -H "Authorization: Bearer $INSI_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{"key": "user", "value": "Alice"}'
 
 # Get it back
-curl "http://localhost:8080/db/api/v1/get?key=user" \
-  -H "Authorization: Bearer YOUR_API_KEY"
+curl -k "https://localhost:8443/db/api/v1/get?key=user" \
+  -H "Authorization: Bearer $INSI_API_KEY"
 ```
+
+The server also accepts a raw key in `Authorization` with no `Bearer` prefix. The official Go client sends the raw key.
 
 ## Core Concepts
 
-### Entities & Data Isolation
+### Entities and data isolation
 
-Every application using Insi gets its own **Entity** with a unique API key. Think of an Entity as a completely isolated workspace:
+Every application using Insi gets its own **entity** with a unique API key. An entity is an isolated workspace:
 
-- **Automatic Namespacing**: Your data can't collide with other applications
-- **Resource Limits**: Control memory, storage, and request rates per Entity
-- **Security**: API keys for one Entity cannot access another's data
+- **Automatic namespacing**: Keys, blobs, and event topics are scoped to the entity
+- **Resource limits**: Memory, disk, event, subscriber, and request-rate limits per entity
+- **Aliases**: An entity root key can mint up to 16 subordinate keys that share the same data scope
 
-### Three Data Services
+### Data services
 
-All accessible via HTTP endpoints at `/db/api/v1`:
+User-facing endpoints live on the **public** binding under `/db/api/v1`. Admin, join, internal, and process-extension endpoints live on the **private** binding.
 
-#### 1. **Value Store** (Persistent)
+#### 1. Value store (persistent)
+
 ```bash
-POST /set          # Store key-value pairs permanently
-POST /get          # Retrieve values
-POST /delete       # Remove keys
-POST /cas          # Compare-and-swap for atomic updates
-POST /bump         # Atomic integer increment/decrement
-POST /iterate/prefix  # List keys by prefix
+POST /set                 # Store a key-value pair
+GET  /get?key=            # Retrieve a value
+POST /delete              # Remove a key
+POST /setnx               # Set only if the key does not exist
+POST /cas                 # Compare-and-swap
+POST /bump                # Atomic integer increment/decrement
+GET  /iterate/prefix      # List keys by prefix
 ```
 
-#### 2. **Cache** (Fast, Volatile)
+#### 2. Cache (in-memory)
+
 ```bash
-POST /cache/set    # Store in high-speed memory
-POST /cache/get    # Retrieve from cache
-POST /cache/delete # Remove from cache
-# Plus: /cache/cas, /cache/setnx, /cache/iterate/prefix
+POST /cache/set
+GET  /cache/get?key=
+POST /cache/delete
+POST /cache/setnx
+POST /cache/cas
+GET  /cache/iterate/prefix
 ```
 
-#### 3. **Events** (Real-time Pub/Sub)
+Cache data is held in memory and is lost on restart. Cache mutations still go through Raft.
+
+#### 3. Blobs
+
 ```bash
-POST /events           # Publish messages to topics
-GET  /events/subscribe # WebSocket subscription to topics
-POST /events/purge     # Remove all subscribers from the specific node
-POST /events/shake     # Lock all subscription slots cluster-wide and drop all current subscribers, resets sub count
+POST /blob/set            # multipart upload (`key` + `blob`)
+GET  /blob/get?key=       # Download
+POST /blob/delete         # Tombstone for later garbage collection
+GET  /blob/iterate/prefix # List blob keys by prefix
 ```
 
-### Built-in Resource Management
+#### 4. Events (pub/sub)
 
-Every Entity automatically gets:
-- **Storage Quotas**: Separate limits for persistent and cache storage
-- **Rate Limiting**: Configurable requests per second
-- **Event Limits**: Publish/subscribe quotas
-- **Connection Limits**: Maximum concurrent subscribers
+```bash
+POST /events              # Publish a JSON payload to a topic
+GET  /events/subscribe    # WebSocket subscription (`?topic=`)
+POST /events/purge        # Disconnect this key's subscribers on the current node
+POST /events/shake        # Cluster-wide disconnect and subscriber-count reset
+```
+
+### Resource management
+
+Every entity gets default limits that an administrator can change:
+
+- Disk: 1 GB
+- Memory: 250 MB
+- Events: 1,000 per reset cycle
+- Subscribers: 100 concurrent connections
+- Data requests: 25 per second
+- Event requests: 10 per second
 
 ## Examples
 
-### Go Application with `fwi` Library
+### Go with the FWI library
+
+FWI is the high-level Go API. It manages entities and exposes scoped stores. See [docs/fwi.md](docs/fwi.md) and [examples/fwi-usage/main.go](examples/fwi-usage/main.go).
 
 ```go
 package main
 
 import (
-    "github.com/InsulaLabs/insi/fwi"
+    "context"
     "log"
+    "log/slog"
+
+    "github.com/InsulaLabs/insi/client"
+    "github.com/InsulaLabs/insi/db/models"
+    "github.com/InsulaLabs/insi/fwi"
 )
 
 func main() {
-    // Connect to cluster
-    cluster := fwi.Connect("http://localhost:8080", "your-api-key")
-    
-    // Use persistent storage
-    err := cluster.Values.Set("user:123", "Alice")
+    ctx := context.Background()
+    logger := slog.Default()
+
+    fwiInstance, err := fwi.NewFWI(ctx, &client.Config{
+        ConnectionType: client.ConnectionTypeRandom,
+        Endpoints: []client.Endpoint{{
+            PublicBinding:  "127.0.0.1:8443",
+            PrivateBinding: "127.0.0.1:8446",
+            ClientDomain:   "localhost",
+        }},
+        ApiKey:     "your-root-api-key",
+        SkipVerify: true,
+        Logger:     logger,
+    }, logger)
     if err != nil {
         log.Fatal(err)
     }
-    
-    value, err := cluster.Values.Get("user:123")
+    if err := fwiInstance.WaitForReady(ctx); err != nil {
+        log.Fatal(err)
+    }
+
+    entity, err := fwiInstance.CreateOrLoadEntity(ctx, "myapp", models.Limits{})
     if err != nil {
         log.Fatal(err)
     }
-    
-    // Use fast cache
-    cluster.Cache.Set("session:abc", "user:123")
-    
-    // Publish real-time events
-    cluster.Events.Publish("user-updates", "User Alice logged in")
+
+    if err := entity.GetValueStore().Set(ctx, "user:123", "Alice"); err != nil {
+        log.Fatal(err)
+    }
+    value, err := entity.GetValueStore().Get(ctx, "user:123")
+    if err != nil {
+        log.Fatal(err)
+    }
+    log.Println(value)
+
+    _ = entity.GetCacheStore().Set(ctx, "session:abc", "user:123")
+    _ = entity.GetEvents().Publish(ctx, "user-updates", "User Alice logged in")
 }
 ```
 
-### JavaScript/Node.js
+### JavaScript
 
 ```javascript
 const apiKey = 'your-api-key';
-const baseUrl = 'http://localhost:8080/db/api/v1';
+const baseUrl = 'https://localhost:8443/db/api/v1';
 
-// Store data
 await fetch(`${baseUrl}/set`, {
   method: 'POST',
   headers: {
@@ -166,117 +239,109 @@ await fetch(`${baseUrl}/set`, {
   })
 });
 
-// Subscribe to events
-const ws = new WebSocket(`ws://localhost:8080/db/api/v1/events/subscribe?topic=notifications`);
+const ws = new WebSocket(`wss://localhost:8443/db/api/v1/events/subscribe?topic=notifications`);
 ws.onmessage = (event) => {
   console.log('Received:', event.data);
 };
 ```
 
+Browser WebSocket clients cannot set an `Authorization` header on the handshake in all environments. Prefer a server-side subscriber, or confirm your runtime can attach the API key.
+
 ## Documentation
 
-Comprehensive documentation is available in the [`docs/`](docs/) directory:
-
-- **[Getting Started Guide](docs/operational_guide.md)** - Detailed setup and configuration
-- **[API Keys & Security](docs/api_keys.md)** - Authentication and entity management  
-- **[Value Store & Cache](docs/value_store_and_cache.md)** - Data storage APIs
-- **[Events System](docs/events.md)** - Real-time messaging
-- **[Clustering](docs/clustering_and_distribution.md)** - Multi-node deployment
-- **[Admin APIs](docs/admin_and_system_apis.md)** - System management
-- **[Rate Limiting](docs/rate_limiting_and_security.md)** - Resource controls
+- **[Configuration](docs/configuration.md)** — `cluster.yaml` schema and data directories
+- **[CLI](docs/cli.md)** — `insid` and `insic` commands
+- **[Operational Guide](docs/operational_guide.md)** — operations, backup, and troubleshooting
+- **[API Keys and Security](docs/api_keys.md)** — authentication, aliases, and entity lifecycle
+- **[Value Store and Cache](docs/value_store_and_cache.md)** — key-value APIs
+- **[Blob Storage](docs/blob.md)** — binary object storage
+- **[Events](docs/events.md)** — publish, subscribe, purge, and shake
+- **[Clustering](docs/clustering_and_distribution.md)** — multi-node deployment
+- **[Admin APIs](docs/admin_and_system_apis.md)** — private-binding management endpoints
+- **[Rate Limiting and Security](docs/rate_limiting_and_security.md)** — IP filters, tokens, and quotas
+- **[HTTP Client Spec](docs/client.md)** — request and response shapes
+- **[FWI](docs/fwi.md)** — high-level Go library
+- **[Process Extension](docs/process_extension.md)** — node-local process manager
 
 ## Production Deployment
 
-### Multi-Node Cluster
+### Multi-node cluster
 
-Configure a `cluster.yaml` for high availability:
+Use camelCase keys. Every node needs unique `nodeSecret` values and reachable bindings:
 
 ```yaml
-default_leader: "node0"
-instance_secret: "your-secure-secret"
+instanceSecret: "your-secure-secret"
+rootPrefix: "your-root-prefix"
+defaultLeader: "node0"
+insiHome: "/var/lib/insi"
+serverMustUseTLS: true
+clientSkipVerify: false
+tls:
+  cert: "/var/lib/insi/keys/server.crt"
+  key: "/var/lib/insi/keys/server.key"
+permittedIPs:
+  - "10.0.0.10"
+  - "*"
 nodes:
   node0:
-    public_binding: "0.0.0.0:8080"
-    private_binding: "0.0.0.0:8081" 
-    raft_binding: "0.0.0.0:7000"
+    publicBinding: "0.0.0.0:8443"
+    privateBinding: "0.0.0.0:8446"
+    raftBinding: "0.0.0.0:2222"
+    clientDomain: "node0.example.com"
+    nodeSecret: "node0-secret"
   node1:
-    public_binding: "0.0.0.0:8082"
-    private_binding: "0.0.0.0:8083"
-    raft_binding: "0.0.0.0:7001"
-  # Add more nodes...
+    publicBinding: "0.0.0.0:8444"
+    privateBinding: "0.0.0.0:8447"
+    raftBinding: "0.0.0.0:2223"
+    clientDomain: "node1.example.com"
+    nodeSecret: "node1-secret"
 ```
 
-Start each node:
-```bash
-./insid --host --config cluster.yaml
-```
+`*` is honored only on public routes. Private routes require an exact IP match. An empty `permittedIPs` list denies all traffic.
 
-Follower nodes automatically join the cluster using Raft consensus.
+Start each node with `--as <nodeId>`, or start every local node with `--host`. Non-leader nodes auto-join `defaultLeader` on first launch.
 
-### Resource Limits & Monitoring
+### Monitoring
 
-Monitor your deployment:
-```bash
-# Check cluster health
-curl -H "Authorization: Bearer $ROOT_KEY" \
-  http://localhost:8081/db/api/v1/admin/metrics/ops
-
-# View entity resource usage  
-curl -H "Authorization: Bearer $ROOT_KEY" \
-  http://localhost:8081/db/api/v1/admin/insight/entities
-```
-
-## Development & Testing
-
-### Stress Testing
-
-Test your cluster under load:
+Admin endpoints are on the **private** binding:
 
 ```bash
-./build/fwit-t --cluster-size 3 --entities 50 --duration 5m
+# Node operations per second
+curl -k -H "Authorization: Bearer $ROOT_KEY" \
+  https://localhost:8446/db/api/v1/admin/metrics/ops
+
+# Entity resource usage
+curl -k -X POST -H "Authorization: Bearer $ROOT_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"offset":0,"limit":50}' \
+  https://localhost:8446/db/api/v1/admin/insight/entities
 ```
 
-This spins up a temporary cluster, creates test entities, and runs mixed workloads while reporting performance metrics.
-
-### Running Tests
+## Development and Testing
 
 ```bash
 # Go unit tests
 make test
 
-# Integration tests
+# Integration tests (requires make all first)
 cd tests && bash run-all.sh
 ```
 
-## Why Choose Insi?
-
-- **Simplicity**: One API for storage, caching, and events instead of managing multiple services
-- **Performance**: Built in Go with BadgerDB for speed and efficiency
-- **Reliability**: Raft consensus ensures data consistency and fault tolerance  
-- **Security**: Multi-tenant by design with comprehensive rate limiting
-- **Operational**: Self-contained binary with minimal dependencies
-- **Scalable**: Add nodes dynamically with automatic cluster joining
-
 ## Building
 
-The project includes a comprehensive `Makefile`:
-
 ```bash
-make all      # Build development binaries
-make prod     # Build optimized production binaries  
-make test     # Run test suite
-make clean    # Clean build artifacts
+make all      # Development binaries in build/
+make prod     # Stripped production binaries
+make test     # Unit tests
+make clean    # Remove build artifacts
+make cross    # Cross-compile insid and insic
 ```
-
-Binaries are created in the `build/` directory.
 
 ## Architecture
 
-Insi implements a custom distributed database:
-
-- **Storage Engine**: BadgerDB for fast, embedded key-value storage
-- **Consensus**: Raft protocol via HashiCorp's implementation  
-- **Replication**: All writes go through Raft log for consistency
-- **State Machine**: Finite State Machine applies operations in order
-- **Dual Storage**: Separate persistent and volatile stores
-- **Clustering**: Automatic node discovery and leader election
+- **Storage**: BadgerDB on disk for values; in-memory BadgerDB for cache
+- **Consensus**: HashiCorp Raft
+- **Writes**: Followers reverse-proxy write requests to the current leader
+- **Reads**: Any node can serve reads from its local FSM state
+- **Blobs**: Files stored per node and replicated after upload
+- **Isolation**: User keys, blob metadata, and event topics are prefixed with the entity data-scope UUID
