@@ -1,25 +1,22 @@
 <script>
   import { onMount } from 'svelte';
   import Sidebar from './lib/components/Sidebar.svelte';
-  import Subnav from './lib/components/Subnav.svelte';
   import StatusBadge from './lib/components/StatusBadge.svelte';
   import ProcessCard from './lib/components/ProcessCard.svelte';
   import LogViewer from './lib/components/LogViewer.svelte';
-  import ResourceChart from './lib/components/ResourceChart.svelte';
   import NodeGraph from './lib/components/NodeGraph.svelte';
+  import NodeHoverStats from './lib/components/NodeHoverStats.svelte';
+  import NodeStatCard from './lib/components/NodeStatCard.svelte';
+  import NodeFocus from './lib/components/NodeFocus.svelte';
   import CommandForm from './lib/components/CommandForm.svelte';
   import KeyTable from './lib/components/KeyTable.svelte';
   import ConfirmDialog from './lib/components/ConfirmDialog.svelte';
   import Toasts from './lib/components/Toasts.svelte';
-  import { api, formatBytes } from './lib/api.js';
+  import { api } from './lib/api.js';
 
   const NAV_KEY = 'insiw.navCollapsed';
   const NARROW = 960;
-  const statsTabs = [
-    { id: 'overview', label: 'Overview' },
-    { id: 'graphs', label: 'Graphs' },
-    { id: 'logs', label: 'Logs' }
-  ];
+  const METRIC_RING = 180;
 
   let status = $state(null);
   let cluster = $state(null);
@@ -28,15 +25,17 @@
   let processes = $state([]);
   let page = $state('cluster');
   let selectedNode = $state('');
+  let focusedNode = $state('');
   let nodeLogs = $state([]);
-  let nodeDetail = $state(null);
   let pathInput = $state('');
   let busy = $state(false);
   let toasts = $state([]);
   let drawerOpen = $state(false);
   let confirm = $state({ open: false, title: '', body: '', action: null });
   let navCollapsed = $state(false);
-  let statsTab = $state('overview');
+  let statsTab = $state('graphs');
+  let hoverId = $state('');
+  let hoverPos = $state({ x: 0, y: 0 });
 
   let identity = $state('root');
   let target = $state('');
@@ -52,6 +51,9 @@
   let limitsText = $state('');
   let limitForm = $state({ disk: '', mem: '', events: '', subs: '', rpsData: '', rpsEvent: '' });
   let limitsTarget = $state('');
+
+  const focused = $derived(nodes.find((node) => node.id === focusedNode) || null);
+  const hoverNode = $derived(nodes.find((node) => node.id === hoverId) || null);
 
   function toast(message) {
     toasts = [...toasts, message];
@@ -86,26 +88,101 @@
     navCollapsed = window.innerWidth <= NARROW;
   }
 
+  function placeHover(pos) {
+    const width = 220;
+    const height = 210;
+    let x = pos.x;
+    let y = pos.y;
+    if (x + width > window.innerWidth - 12) {
+      x = Math.max(12, (pos.left ?? x) - width - 8);
+    }
+    if (y + height > window.innerHeight - 12) {
+      y = Math.max(12, window.innerHeight - height - 12);
+    }
+    hoverPos = {
+      x: Math.min(Math.max(12, x), window.innerWidth - width - 12),
+      y: Math.min(Math.max(12, y), window.innerHeight - height - 12)
+    };
+  }
+
+  function showNodeHover(id, pos) {
+    hoverId = id;
+    placeHover(pos);
+  }
+
+  function hideNodeHover() {
+    hoverId = '';
+  }
+
+  async function loadFocusedLogs(id) {
+    if (!id) {
+      nodeLogs = [];
+      return;
+    }
+    const logs = await api.nodeLogs(id);
+    nodeLogs = logs.logs || [];
+  }
+
+  async function focusNode(id) {
+    focusedNode = id;
+    selectedNode = id;
+    target = id;
+    statsTab = 'graphs';
+    hideNodeHover();
+    try {
+      await loadFocusedLogs(id);
+    } catch (err) {
+      toast(err.message);
+    }
+  }
+
+  function clearFocus() {
+    focusedNode = '';
+    hideNodeHover();
+  }
+
+  function applyMetric(payload) {
+    nodes = nodes.map((node) => {
+      if (node.process?.name !== payload.name) return node;
+      const point = {
+        time: payload.time,
+        rssBytes: payload.rssBytes,
+        cpuPercent: payload.cpuPercent
+      };
+      const metrics = [...(node.process.metrics || []), point].slice(-METRIC_RING);
+      return {
+        ...node,
+        process: {
+          ...node.process,
+          pid: payload.pid || node.process.pid,
+          rssBytes: payload.rssBytes,
+          cpuPercent: payload.cpuPercent,
+          metrics
+        }
+      };
+    });
+  }
+
   async function refresh() {
     status = await api.status();
     if (!status.clusterSet) {
       cluster = null;
       nodes = [];
+      focusedNode = '';
       return;
     }
     cluster = await api.cluster();
     const nodeRes = await api.nodes();
     nodes = nodeRes.nodes || [];
     if (!selectedNode && nodes[0]) selectedNode = nodes[0].id;
+    if (focusedNode && !nodes.some((node) => node.id === focusedNode)) focusedNode = '';
     if (!target && cluster.defaultLeader) target = cluster.defaultLeader;
     const keyRes = await api.keys();
     keys = keyRes.keys || [];
     const procRes = await api.processes();
     processes = procRes.processes || [];
-    if (selectedNode) {
-      nodeDetail = await api.node(selectedNode);
-      const logs = await api.nodeLogs(selectedNode);
-      nodeLogs = logs.logs || [];
+    if (focusedNode) {
+      await loadFocusedLogs(focusedNode);
     }
   }
 
@@ -135,16 +212,18 @@
     source.addEventListener('process', () => refresh().catch(() => {}));
     source.addEventListener('log', (event) => {
       const payload = JSON.parse(event.data);
-      if (nodeDetail && payload.name === nodeDetail.process?.name) {
+      if (focused && payload.name === focused.process?.name) {
         nodeLogs = [...nodeLogs, payload].slice(-2000);
       }
       if (subscribeName && payload.name === subscribeName) {
         subscribeLogs = [...subscribeLogs, payload].slice(-2000);
       }
     });
-    source.addEventListener('metrics', () => {
-      if (page === 'nodes' && selectedNode) {
-        api.node(selectedNode).then((detail) => { nodeDetail = detail; }).catch(() => {});
+    source.addEventListener('metrics', (event) => {
+      try {
+        applyMetric(JSON.parse(event.data));
+      } catch {
+        // Ignore malformed metric events.
       }
     });
     const timer = setInterval(() => refresh().catch(() => {}), 4000);
@@ -256,7 +335,7 @@
       {page}
       collapsed={navCollapsed}
       clusterPath={cluster?.configPath}
-      onNavigate={(id) => page = id}
+      onNavigate={(id) => { page = id; hideNodeHover(); }}
       onToggle={() => persistNav(!navCollapsed)}
     />
     <main class="main">
@@ -288,7 +367,7 @@
                 <div class="row">
                   <button class="btn" disabled={busy} onclick={() => withBusy(() => api.startNode(node.id))}>Run as</button>
                   <button class="btn secondary" disabled={busy} onclick={() => withBusy(() => api.stopNode(node.id))}>Stop</button>
-                  <button class="btn ghost" onclick={() => { selectedNode = node.id; page = 'nodes'; }}>Details</button>
+                  <button class="btn ghost" onclick={() => { page = 'nodes'; focusNode(node.id); }}>Details</button>
                 </div>
               </div>
             {:else}
@@ -301,44 +380,56 @@
       {#if page === 'nodes'}
         <div class="page-head">
           <div>
-            <h1>Node {selectedNode}</h1>
-            <p>Process status, resource graphs, and logs for the selected node.</p>
+            <h1>{focused ? `Node ${focused.id}` : 'Nodes'}</h1>
+            <p>
+              {#if focused}
+                Focused process stats, resource graphs, and logs.
+              {:else}
+                Live memory and CPU for every node. Hover for details, click to focus.
+              {/if}
+            </p>
           </div>
-          <select bind:value={selectedNode} onchange={() => refresh()}>
+          {#if !focused}
+            <div class="row">
+              <button class="btn" disabled={busy} onclick={() => withBusy(() => api.startAll())}>Start all</button>
+              <button class="btn secondary" disabled={busy} onclick={() => withBusy(() => api.stopAll())}>Stop all</button>
+            </div>
+          {/if}
+        </div>
+        {#if status?.hostMode}
+          <p class="host-mode-note">Host mode is running one shared insid process, so every node reports the same CPU and memory.</p>
+        {/if}
+        {#if focused}
+          <NodeFocus
+            node={focused}
+            {nodes}
+            logs={nodeLogs}
+            {busy}
+            tab={statsTab}
+            onTab={(id) => statsTab = id}
+            onBack={clearFocus}
+            onFocus={focusNode}
+            onHover={showNodeHover}
+            onLeave={hideNodeHover}
+            onStart={(id) => withBusy(() => api.startNode(id))}
+            onStop={(id) => withBusy(() => api.stopNode(id))}
+            onPing={(id) => withBusy(async () => { consoleResult = await api.pingNode(id); page = 'console'; })}
+          />
+        {:else if nodes.length}
+          <div class="node-stat-grid">
             {#each nodes as node}
-              <option value={node.id}>{node.id}</option>
+              <NodeStatCard
+                {node}
+                selected={selectedNode === node.id}
+                onFocus={focusNode}
+                onHover={showNodeHover}
+                onLeave={hideNodeHover}
+              />
             {/each}
-          </select>
-        </div>
-        <div class="stats-layout">
-          <Subnav items={statsTabs} value={statsTab} onChange={(id) => statsTab = id} />
-          <div class="stack">
-            {#if !nodeDetail}
-              <div class="card empty-state">Select a node to inspect process details.</div>
-            {:else if statsTab === 'overview'}
-              <div class="card">
-                <div class="row" style="justify-content:space-between;">
-                  <StatusBadge running={nodeDetail.process?.running} state={nodeDetail.process?.state} />
-                  <span class="mono">pid {nodeDetail.process?.pid || '—'}</span>
-                </div>
-                <p class="muted">Memory {formatBytes(nodeDetail.process?.rssBytes)} · CPU {Number(nodeDetail.process?.cpuPercent || 0).toFixed(1)}%</p>
-                <div class="row">
-                  <button class="btn" disabled={busy} onclick={() => withBusy(() => api.startNode(selectedNode))}>Start</button>
-                  <button class="btn secondary" disabled={busy} onclick={() => withBusy(() => api.stopNode(selectedNode))}>Stop</button>
-                  <button class="btn secondary" disabled={busy} onclick={() => withBusy(async () => { consoleResult = await api.pingNode(selectedNode); page = 'console'; })}>Ping</button>
-                </div>
-              </div>
-            {:else if statsTab === 'graphs'}
-              <div class="card">
-                <ResourceChart metrics={nodeDetail.process?.metrics || []} fill />
-              </div>
-            {:else}
-              <div class="card">
-                <LogViewer logs={nodeLogs} fill />
-              </div>
-            {/if}
           </div>
-        </div>
+        {:else}
+          <div class="card empty-state">No nodes in this cluster.</div>
+        {/if}
       {/if}
 
       {#if page === 'keys'}
@@ -450,6 +541,10 @@
       {/if}
     </main>
   </div>
+{/if}
+
+{#if page === 'nodes'}
+  <NodeHoverStats node={hoverNode} x={hoverPos.x} y={hoverPos.y} />
 {/if}
 
 {#if drawerOpen}

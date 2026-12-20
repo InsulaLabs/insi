@@ -33,4 +33,4 @@ keys.json
 session.json
 uploaded-cluster.yaml
 cmd/insiw/web/node_modules
-
+cmd/insiw/web/dist/
