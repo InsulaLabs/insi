@@ -9,7 +9,7 @@ Insi uses HashiCorp Raft so a cluster shares one replicated state machine. Write
 - Applies writes and admin mutations
 - Coordinates replication
 - Accepts cluster membership changes
-- Runs tombstone and blob garbage-collection loops
+- Runs the tombstone cleanup loop
 
 **Follower**
 
@@ -84,7 +84,7 @@ curl -k -H "Authorization: Bearer $ROOT_KEY" \
 
 ## Writes and reads
 
-**Writes** (`set`, `delete`, blob upload, event publish, admin mutations, and similar):
+**Writes** (`set`, `delete`, event publish, admin mutations, and similar):
 
 1. If the node is not leader, it reverse-proxies the HTTP request to the leader
 2. The leader appends the operation to the Raft log
@@ -96,14 +96,13 @@ If the leader cannot be resolved, the follower returns `503`. If the proxy call 
 
 If a forwarded request is a WebSocket upgrade, the write-forwarding helper returns `307 Temporary Redirect` instead of proxying. Event subscribe does not use that helper: any node can accept the socket and request a slot from the leader.
 
-**Reads** (`get`, iterate, blob download, ping, caller limits, event subscribe) can be served by any node. Follower reads can lag the leader by the replication delay.
+**Reads** (`get`, iterate, ping, caller limits, event subscribe) can be served by any node. Follower reads can lag the leader by the replication delay.
 
 ## Internal cluster APIs
 
 Private binding, system root key:
 
 ```
-GET  /db/internal/v1/blob/download?key=&scope=
 POST /db/internal/v1/subscriptions/request_slot
 POST /db/internal/v1/subscriptions/release_slot
 ```
@@ -130,7 +129,6 @@ Under `insiHome`:
 - `{nodeId}.lock` — first-launch lock
 - `{nodeId}/raft_data/` — Raft log, `bolt.db`, and snapshots
 - `{nodeId}/{nodeId}/values/` — persistent Badger value store
-- `{nodeId}/blobs/` — blob files
 - `{nodeId}/{nodeId}.identity.encrypted` — node identity
 - `{nodeId}/extensions/process/` — process extension state
 
@@ -142,7 +140,7 @@ Cache state is in memory and is not stored on disk.
 - `--host` starts every node in the local config, which is useful for development
 - Keep `instanceSecret`, `rootPrefix`, and TLS material consistent across the cluster
 - Give each node a unique `nodeSecret`
-- Back up `raft_data`, the values directory, and blobs together with `cluster.yaml`
+- Back up `raft_data` and the values directory together with `cluster.yaml`
 
 ## Troubleshooting
 

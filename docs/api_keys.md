@@ -9,10 +9,10 @@ Insi authenticates requests with API keys. Entity keys isolate data, carry resou
 Each entity tracks:
 
 - **Bytes in memory** (`bytes_in_memory`): cache usage
-- **Bytes on disk** (`bytes_on_disk`): value-store and blob usage
+- **Bytes on disk** (`bytes_on_disk`): value-store usage
 - **Events emitted** (`events_emitted`): published events in the current quota cycle
 - **Subscribers** (`subscribers`): concurrent event subscriptions
-- **Data RPS limit** (`rate_per_second_data_limit`): value, cache, and blob request rate
+- **Data RPS limit** (`rate_per_second_data_limit`): value and cache request rate
 - **Event RPS limit** (`rate_per_second_event_limit`): publish and subscribe request rate
 
 Internal trackers use prefixes such as `internal:api_key_memory_usage:<data_scope_uuid>`.
@@ -76,15 +76,15 @@ Response:
 
 Deletion writes a tombstone at `internal:api_key_tombstone:<key_uuid>` whose value is the data-scope UUID. A leader-only runner wakes every 30 seconds and processes up to 1024 tombstones per cycle.
 
-For each tombstone, the current runner:
+For each tombstone, the runner:
 
-1. Iterates keys with prefix `blob:<data_scope_uuid>:` (blob metadata), up to 1024 keys
-2. Publishes `_:blob:deleted` for each blob metadata record and deletes that metadata
-3. If blob metadata remains, continues on a later cycle
+1. Iterates value-store keys with prefix `<data_scope_uuid>:`, up to 1024 keys
+2. Deletes those keys
+3. If value-store keys remain, continues on a later cycle
 4. Deletes aliases mapped from the parent key
 5. Removes key metadata and the tombstone
 
-Value-store keys are stored as `<data_scope_uuid>:<user_key>`. The tombstone runner currently scans the `blob:` metadata prefix, not that value-store prefix. Operators should not assume value-store keys are removed by this cycle.
+Value-store keys are stored as `<data_scope_uuid>:<user_key>`.
 
 ## Resource limit management
 

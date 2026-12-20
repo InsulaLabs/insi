@@ -16,7 +16,7 @@ insid --new-cfg ./cluster.yaml
 | `rootPrefix` | yes | Prefix for root-scoped FSM keys |
 | `defaultLeader` | yes if nodes exist | Node ID other members contact on first join |
 | `nodes` | yes | Map of node ID to node config |
-| `insiHome` | yes | Data directory for keys, Raft, values, and blobs |
+| `insiHome` | yes | Data directory for keys, Raft, and values |
 | `tls.cert` / `tls.key` | both or neither | Certificate paths. Required when `serverMustUseTLS` is true. |
 | `serverMustUseTLS` | no | If true, cert and key must be set |
 | `clientSkipVerify` | no | Skip TLS verification for join and local clients |
@@ -124,7 +124,6 @@ keys/server.key
 {nodeId}/raft_data/bolt.db
 {nodeId}/raft_data/snapshots/
 {nodeId}/{nodeId}/values/          # persistent Badger
-{nodeId}/blobs/{dataScope}/{sha256(key)}
 {nodeId}/extensions/process/processes.json
 ```
 

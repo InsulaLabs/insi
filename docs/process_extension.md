@@ -1,6 +1,6 @@
 # Process Extension
 
-`insid` loads a node-local process manager from `extensions/process`. It can register a binary, start and stop it, and report status. Process state is not replicated through Raft. Each node manages the processes registered on that node.
+`insid` loads a node-local process manager from `internal/extensions/process`. It can register a binary, start and stop it, and report status. Process state is not replicated through Raft. Each node manages the processes registered on that node.
 
 ## Authentication and binding
 

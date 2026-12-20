@@ -19,7 +19,6 @@ The test suite is logically organized into three primary domains:
 #### 1. TKV Data Tests (`tkv-data-tests/`)
 - **Primary Operations**: `crud-iter.sh` - CRUD operations and iteration
 - **Complex Features**: `cas-setnx.sh` - Compare-and-swap, Set-if-not-exists
-- **Blob Storage**: `blob.sh` - Binary data upload/download operations  
 - **API Security**: `api-keys.sh` - API key lifecycle, aliases, permissions
 - **Resource Management**: `usage.sh` - Resource limits and quota enforcement
 - **Analytics**: `insight.sh` - System insights and monitoring data
@@ -96,7 +95,7 @@ The test cluster configuration defines three nodes (`node0`, `node1`, `node2`) e
 ### 2. **Resource Limit Testing**
 
 The `usage.sh` test implements sophisticated resource validation:
-- **Disk Quotas**: Validates blob storage limits with precise byte accounting
+- **Disk Quotas**: Validates value-store limits with precise byte accounting
 - **Memory Limits**: Tests cache size restrictions with cumulative usage tracking  
 - **Rate Limiting**: Implements token-bucket validation for event publishing
 - **Concurrent Subscribers**: Tests global subscriber limits across cluster nodes

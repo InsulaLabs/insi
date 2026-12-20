@@ -18,10 +18,14 @@ GOPRIVATE_SETTING := GOPRIVATE=github.com/InsulaLabs
 # Production build settings
 LDFLAGS_PROD := -ldflags="-s -w"
 
-.PHONY: all clean server client test prod server-prod client-prod cross
+BINARY_PANEL := insiw
+INSIW_WEB := cmd/insiw/web
+
+.PHONY: all clean server client test prod server-prod client-prod cross insiw insiw-web
 
 all: server client
 	@echo "$(GREEN)✅ All builds complete! Binaries available at ${BUILD_DIR}/$(RESET)"
+	@if command -v npm >/dev/null 2>&1; then $(MAKE) insiw; else echo "$(YELLOW)Skipping insiw: npm is not installed$(RESET)"; fi
 
 clean:
 	@echo "$(YELLOW)🧹 Cleaning up...$(RESET)"
@@ -41,6 +45,17 @@ client: ${BUILD_DIR}
 	@echo "$(PURPLE)   Compiling Go code for $(BINARY_CLIENT)...$(RESET)"
 	@$(GOPRIVATE_SETTING) go build -o ${BUILD_DIR}/${BINARY_CLIENT} cmd/insic/*.go
 	@echo "$(GREEN)✅ Client $(BINARY_CLIENT) build complete! Available at ${BUILD_DIR}/${BINARY_CLIENT}$(RESET)"
+
+insiw-web:
+	@echo "$(BLUE)🎨 Building insiw UI...$(RESET)"
+	@cd $(INSIW_WEB) && npm install && npm run build
+	@echo "$(GREEN)✅ insiw UI build complete!$(RESET)"
+
+insiw: ${BUILD_DIR} insiw-web
+	@echo "$(BLUE)🚀 Building panel $(BINARY_PANEL)...$(RESET)"
+	@$(GOPRIVATE_SETTING) go build -o ${BUILD_DIR}/${BINARY_PANEL} ./cmd/insiw
+	@echo "$(GREEN)✅ Panel $(BINARY_PANEL) build complete! Available at ${BUILD_DIR}/${BINARY_PANEL}$(RESET)"
+	@echo "$(PURPLE)   Run with INSID_BIN=./build/insid INSIC_BIN=./build/insic ./build/insiw$(RESET)"
 
 ${BUILD_DIR}:
 	@mkdir -p ${BUILD_DIR}

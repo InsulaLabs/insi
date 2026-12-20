@@ -146,7 +146,7 @@ When a storage limit is exceeded, the API returns `400 Bad Request` with:
 
 ## Data scoping
 
-User keys are stored as `<data_scope_uuid>:<user_key>`. Iterate responses strip that prefix so clients see the original key names.
+User keys are stored as `<data_scope_uuid>:<user_key>`. Iterate responses strip that prefix so clients see the original key names. When an API key is deleted, tombstone cleanup deletes the value-store keys under `<data_scope_uuid>:`. See [api_keys.md](api_keys.md).
 
 ## Size limits
 

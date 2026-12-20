@@ -21,12 +21,6 @@ insid --new-cfg ./cluster.yaml
 
 Internal routes are on the private binding and require the system root key.
 
-### Blob download
-
-`GET /db/internal/v1/blob/download?key=<key>&scope=<data_scope_uuid>`
-
-Followers use this endpoint to replicate blob bytes after `_:blob:uploaded`.
-
 ### Subscription slots
 
 `POST /db/internal/v1/subscriptions/request_slot`
@@ -66,7 +60,7 @@ These public routes are the live API. See [value_store_and_cache.md](value_store
 
 ### Operations per second
 
-`GET /db/api/v1/admin/metrics/ops` on the private binding, root key. Fields are `op_vs`, `op_cache`, `op_events`, `op_subscribers`, `op_blobs`, and `op_system`.
+`GET /db/api/v1/admin/metrics/ops` on the private binding, root key. Fields are `op_vs`, `op_cache`, `op_events`, `op_subscribers`, and `op_system`.
 
 ### Caller limits
 
@@ -80,7 +74,6 @@ Useful log signals:
 - `Rate limit exceeded`
 - Auto-join success or failure
 - FSM apply errors
-- Blob hash mismatches and replication retries
 
 ## Data directories
 
@@ -92,7 +85,6 @@ For each node, under `insiHome`:
 | `{nodeId}.lock` | First-launch lock |
 | `{nodeId}/raft_data/` | Raft log, `bolt.db`, snapshots |
 | `{nodeId}/{nodeId}/values/` | Persistent value store |
-| `{nodeId}/blobs/` | Blob files |
 | `{nodeId}/{nodeId}.identity.encrypted` | Node identity |
 | `{nodeId}/extensions/process/` | Process manager state |
 
@@ -100,7 +92,7 @@ Cache data lives in memory only.
 
 ## Backup
 
-Stop writers or snapshot a follower, then copy the node directory and blob files. A practical full backup:
+Stop writers or snapshot a follower, then copy the node directory. A practical full backup:
 
 ```bash
 # After a clean shutdown
@@ -109,7 +101,7 @@ tar -czf backup-node0-$(date +%Y%m%d).tar.gz \
   /var/lib/insi/cluster.yaml
 ```
 
-Include every node's `{insiHome}/{nodeId}` tree if you need blob files from each replica. Cache contents do not need backup.
+Include every node's `{insiHome}/{nodeId}` tree. Cache contents do not need backup.
 
 Restore onto the same `insiHome` layout, start the leader first, then start followers so they can rejoin.
 
